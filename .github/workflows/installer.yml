@@ -1,0 +1,40 @@
+name: InPocket Mac installer
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the timing engine
+        run: |
+          clang++ -std=c++17 -O2 -IInPocket/libs/inc -IInPocket/libs/signalsmith-stretch InPocket/Tests/engine_test.cpp -o engine_test
+          ./engine_test
+      - name: Build for Intel and Apple Silicon
+        run: |
+          cmake -S InPocket -B build -G Xcode "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13
+          cmake --build build --config Release --target InPocket_VST3 InPocket_AU
+      - name: Make the installer
+        run: |
+          V=root/Library/Audio/Plug-Ins/VST3; C=root/Library/Audio/Plug-Ins/Components
+          mkdir -p $V $C
+          cp -R build/InPocket_artefacts/Release/VST3/InPocket.vst3 $V/
+          cp -R build/InPocket_artefacts/Release/AU/InPocket.component $C/
+          codesign --force --deep -s - $V/InPocket.vst3
+          codesign --force --deep -s - $C/InPocket.component
+          lipo -info $V/InPocket.vst3/Contents/MacOS/InPocket
+          pkgbuild --analyze --root root parts.plist
+          for i in 0 1; do /usr/libexec/PlistBuddy -c "Set :$i:BundleIsRelocatable false" parts.plist; done
+          pkgbuild --root root --component-plist parts.plist --identifier com.inpocket.sampler.installer --version 1.0.0 --install-location / InPocket-Installer.pkg
+      - name: Install it and run Apple's plugin test
+        run: |
+          sudo installer -pkg InPocket-Installer.pkg -target /
+          ls -d /Library/Audio/Plug-Ins/VST3/InPocket.vst3 /Library/Audio/Plug-Ins/Components/InPocket.component
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          auval -v aumu Ipk1 Inpk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: InPocket-Mac-Installer
+          path: InPocket-Installer.pkg
