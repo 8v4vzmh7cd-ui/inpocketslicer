@@ -1,0 +1,27 @@
+name: Build InPocket
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Intel, arch: x86_64, target: "10.13" }
+          - { name: Apple-Silicon, arch: arm64, target: "11.0" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S InPocket -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} -DCMAKE_OSX_DEPLOYMENT_TARGET=${{ matrix.target }}
+      - run: cmake --build build --config Release --target InPocket_VST3 InPocket_AU
+      - run: |
+          mkdir out
+          cp -R build/InPocket_artefacts/Release/VST3/InPocket.vst3 build/InPocket_artefacts/Release/AU/InPocket.component out/
+          codesign --force --deep -s - out/InPocket.vst3
+          codesign --force --deep -s - out/InPocket.component
+          ditto -c -k --sequesterRsrc out InPocket-${{ matrix.name }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: InPocket-${{ matrix.name }}
+          path: InPocket-${{ matrix.name }}.zip
